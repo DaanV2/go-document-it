@@ -1,59 +1,105 @@
-# go-tool-template
+# go-document-it
 
-A starting point for Go CLI tools.
+Keep markdown docs in sync with the comments in your Go code.
 
-- [cobra](https://github.com/spf13/cobra) for commands and flags
-- [fang](https://github.com/charmbracelet/fang) for styled help, errors, `--version`, completions and man pages
-- [log](https://github.com/charmbracelet/log) for structured logging (`--log-level`, `--log-format text|json|logfmt`)
-- [just](https://github.com/casey/just) as the task runner
-- [golangci-lint](https://golangci-lint.run) v2 for linting and formatting (gofumpt + goimports)
-- [GoReleaser](https://goreleaser.com) for releases
-- GitHub Actions for CI, releases, plus Dependabot
+Add a directive to a comment, and `go-document-it` copies that comment into a section of a markdown file:
 
-## Using this template
+```go
+// Some comment
+//
+// It can contain **markdown**.
+//documentit:markdown ./docs/architecture/foo.md "## function help"
+func Foo() {}
+```
 
-1. Create a new repo from this template.
-2. Replace the module path and binary name everywhere:
-   - `github.com/DaanV2/go-tool-template` → your module path (`go.mod`, imports, `.justfile`, `.golangci.yml`, `.goreleaser.yaml`)
-   - `go-tool-template` → your binary name (`cmd/root.go`, `.justfile`, `.goreleaser.yaml`)
-3. Remove `cmd/hello.go` and add your own commands in `cmd/`.
+Running `go-document-it` replaces the `## function help` section of `docs/architecture/foo.md`:
+
+```markdown
+## function help
+
+<!-- go-document-it: generated from pkg/foo.go (Foo); edit the Go comment instead of this section -->
+
+Some comment
+
+It can contain **markdown**.
+```
+
+## Install
+
+```sh
+go install github.com/DaanV2/go-document-it@latest
+```
+
+## Usage
+
+```sh
+go-document-it              # scan the current directory recursively and update docs
+go-document-it ./internal   # scan specific files or directories (./... is accepted too)
+go-document-it --dry-run    # show what would change as a unified diff, without writing (-n)
+go-document-it --check      # list stale docs and exit non-zero, without writing (for CI)
+go-document-it --root dir   # resolve directive paths from dir instead of the repository root
+```
+
+Paths in directives are always relative to the repository root, wherever the Go file lives: the nearest parent
+directory containing `.git`, or `go.mod` outside a git repository. `--root` overrides that. `docs/foo.md`,
+`./docs/foo.md` and `/docs/foo.md` are equivalent, and paths that leave the root (`../foo.md`) are rejected.
+
+`vendor`, `testdata` and directories starting with `.` or `_` are skipped.
+
+It also works from `go generate`:
+
+```go
+//go:generate go run github.com/DaanV2/go-document-it@latest
+```
+
+## Directive syntax
+
+<!-- go-document-it: generated from internal/directive/directive.go (package directive); edit the Go comment instead of this section -->
+
+Package directive extracts documentit directives and their comment text from Go source files.
+
+A directive is a [Go directive comment] of one of these forms:
+
+	//documentit:markdown <path> "<heading>"
+	//documentit:md <path> "<heading>"
+
+- `<path>` is the markdown file to update, relative to the repository root: the nearest parent
+directory of the Go file containing `.git` (or `go.mod` outside a git repository), or the directory
+given with `--root`. `docs/foo.md`, `./docs/foo.md` and `/docs/foo.md` are equivalent.
+Quote it (`"..."` or a back-quoted string) when it contains spaces.
+- `<heading>` is the full ATX heading line, including the `#` characters, e.g. `"## Usage"`.
+It must appear exactly once in the file, outside of code fences.
+
+The rest of the comment group, minus comment markers, this directive and other directives such as
+`//go:generate`, is copied verbatim into the section, so it may contain markdown.
+One comment can carry several directives to copy the same text to several places.
+
+The section runs from the heading to the next heading of the same or a higher level (or the end
+of the file) and is replaced as a whole, sub-headings included. The new section starts with an
+HTML comment naming the Go file and declaration the text came from.
+Line endings (LF or CRLF) of the markdown file are preserved.
+
+[Go directive comment]: https://go.dev/doc/comment#directives
 
 ## Development
 
 ```sh
 just          # list recipes
 just onboard  # go install golangci-lint and goreleaser
-just run hello gopher
 just test     # go test ./...
-just test-race
 just lint     # golangci-lint run
-just fmt      # golangci-lint fmt
-just build    # ./bin/go-tool-template
+just docs     # run go-document-it on this repo
 just ci       # tidy + lint + test + build
 ```
 
 ## Layout
 
 ```
-main.go                  entrypoint, calls cmd.Execute
-cmd/                     cobra commands (root.go wires fang + logging flags)
-infrastructure/logging/        charm log setup
-infrastructure/version/        version info injected via -ldflags
+main.go                       entrypoint, calls cmd.Execute
+cmd/                          cobra root command
+internal/directive/           parses //document-it directives from Go comments
+internal/markdown/            replaces heading sections in markdown files
+internal/generator/           scans paths and applies directives
+infrastructure/logging/       charm log setup
+infrastructure/version/       version info injected via -ldflags
 ```
-
-## CI/CD
-
-| Workflow               | Trigger             | What it does                                                                                                     |
-| ---------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`               | push to `main`, PRs | `go mod tidy` check, golangci-lint, tests (+ race on Linux) and build on Linux/macOS/Windows, `goreleaser check` |
-| `auto-label-pr.yaml`   | PRs                 | Labels PRs from changed files and branch name (`.github/labeler.yml`)                                            |
-| `release-drafter.yaml` | push to `main`      | Keeps a draft release with categorized notes up to date (`.github/release-drafter.yml`)                          |
-| `release-assets.yaml`  | release published   | GoReleaser builds linux/darwin/windows × amd64/arm64 and uploads the archives to that release                    |
-
-Dependabot updates Go modules (charm packages grouped separately) and GitHub Actions monthly.
-
-## Release version
-
-To release: open the draft release on GitHub, check the notes and version, and publish it.
-The version bump defaults to patch; add a `minor` or `major` label to a PR to bump further.
-Branches starting with `feature` or `bug` are labeled automatically.

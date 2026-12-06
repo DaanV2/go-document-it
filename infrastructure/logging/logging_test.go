@@ -2,12 +2,13 @@ package logging_test
 
 import (
 	"bytes"
-	"strings"
 	"testing"
 
 	"charm.land/log/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/DaanV2/go-tool-template/infrastructure/logging"
+	"github.com/DaanV2/go-document-it/infrastructure/logging"
 )
 
 func TestSetupWriter(t *testing.T) {
@@ -28,8 +29,10 @@ func TestSetupWriter(t *testing.T) {
 			var buf bytes.Buffer
 
 			err := logging.SetupWriter(&buf, tt.opts)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("SetupWriter() error = %v, wantErr %v", err, tt.wantErr)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
 		})
 	}
@@ -37,13 +40,9 @@ func TestSetupWriter(t *testing.T) {
 
 func TestSetupWriterJSONOutput(t *testing.T) {
 	var buf bytes.Buffer
-	if err := logging.SetupWriter(&buf, logging.Options{Level: "info", Format: "json"}); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, logging.SetupWriter(&buf, logging.Options{Level: "info", Format: "json"}))
 
 	log.Info("hello", "key", "value")
 
-	if !strings.Contains(buf.String(), `"msg":"hello"`) {
-		t.Fatalf("expected JSON output, got %q", buf.String())
-	}
+	assert.Contains(t, buf.String(), `"msg":"hello"`)
 }

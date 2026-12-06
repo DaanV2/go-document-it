@@ -1,9 +1,9 @@
 set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 
-binary := "go-tool-template"
+binary := "go-document-it"
 version := if os_family() == "windows" { `git describe --tags --always --dirty 2>$null || echo dev` } else { `git describe --tags --always --dirty 2>/dev/null || echo dev` }
 commit := if os_family() == "windows" { `git rev-parse --short HEAD 2>$null || echo ""` } else { `git rev-parse --short HEAD 2>/dev/null || echo ""` }
-ldflags := "-s -w -X github.com/DaanV2/go-tool-template/infrastructure/version.Version=" + version + " -X github.com/DaanV2/go-tool-template/infrastructure/version.Commit=" + commit
+ldflags := "-s -w -X github.com/DaanV2/go-document-it/infrastructure/version.Version=" + version + " -X github.com/DaanV2/go-document-it/infrastructure/version.Commit=" + commit
 bin := "bin/" + binary + if os_family() == "windows" { ".exe" } else { "" }
 
 # List available recipes
@@ -70,9 +70,19 @@ tidy:
     go mod tidy
     go mod verify
 
+# Update the markdown docs generated from Go comments
+[group("lint")]
+docs:
+    go run . ./...
+
+# Check that the generated markdown docs are up to date
+[group("lint")]
+docs-check:
+    go run . --check ./...
+
 # Run everything CI runs
 [group("ci")]
-ci: tidy fmt lint test build
+ci: tidy fmt lint docs-check test build
 
 # Build a local snapshot release with goreleaser
 [group("release")]

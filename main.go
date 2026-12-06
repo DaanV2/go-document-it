@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 
-	"github.com/DaanV2/go-tool-template/cmd"
+	"github.com/DaanV2/go-document-it/cmd"
 )
 
 func main() {

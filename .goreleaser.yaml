@@ -5,7 +5,7 @@
 # Release:           .github/workflows/release-assets.yaml
 version: 2
 
-project_name: go-tool-template
+project_name: go-document-it
 
 before:
   hooks:
@@ -19,9 +19,9 @@ builds:
     flags: [-trimpath]
     ldflags:
       - -s -w
-      - -X github.com/DaanV2/go-tool-template/infrastructure/version.Version={{ .Version }}
-      - -X github.com/DaanV2/go-tool-template/infrastructure/version.Commit={{ .ShortCommit }}
-      - -X github.com/DaanV2/go-tool-template/infrastructure/version.Date={{ .Date }}
+      - -X github.com/DaanV2/go-document-it/infrastructure/version.Version={{ .Version }}
+      - -X github.com/DaanV2/go-document-it/infrastructure/version.Commit={{ .ShortCommit }}
+      - -X github.com/DaanV2/go-document-it/infrastructure/version.Date={{ .Date }}
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
