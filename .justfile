@@ -84,6 +84,8 @@ docs-check:
 [group("ci")]
 ci: tidy fmt lint docs-check test build
 
+alias checks := ci
+
 # Build a local snapshot release with goreleaser
 [group("release")]
 snapshot:
