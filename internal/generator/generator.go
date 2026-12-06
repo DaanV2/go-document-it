@@ -16,6 +16,7 @@ import (
 	"github.com/pmezard/go-difflib/difflib"
 
 	"github.com/DaanV2/go-document-it/internal/directive"
+	"github.com/DaanV2/go-document-it/internal/htmldoc"
 	"github.com/DaanV2/go-document-it/internal/markdown"
 )
 
@@ -157,16 +158,17 @@ func apply(target string, sections []section, dryRun bool) (Change, error) {
 
 	var errs []error
 
-	for _, d := range sections {
-		if prev, ok := seen[d.Heading]; ok {
-			errs = append(errs, fmt.Errorf("%s: section %q of %s is already documented by %s", d.Source, d.Heading, change.Path, prev))
+	for i := range sections {
+		d := &sections[i]
+		if prev, ok := seen[d.Section]; ok {
+			errs = append(errs, fmt.Errorf("%s: section %q of %s is already documented by %s", d.Source, d.Section, change.Path, prev))
 
 			continue
 		}
 
-		seen[d.Heading] = d.Source
+		seen[d.Section] = d.Source
 
-		updated, err := markdown.ReplaceSection(change.After, d.Heading, d.comment+"\n\n"+d.Text)
+		updated, err := replace(change.After, d)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %s: %w", d.Source, change.Path, err))
 
@@ -192,6 +194,23 @@ func apply(target string, sections []section, dryRun bool) (Change, error) {
 	log.Debug("updated markdown", "file", change.Path, "sections", len(sections))
 
 	return change, nil
+}
+
+// replace updates the section of content that d points at, according to the directive's format.
+func replace(content string, d *section) (string, error) {
+	switch d.Format {
+	case directive.FormatHTML:
+		rendered, err := htmldoc.Render(d.Text)
+		if err != nil {
+			return "", err
+		}
+
+		return htmldoc.ReplaceElement(content, strings.TrimPrefix(d.Section, "#"), d.comment+"\n"+rendered)
+	case directive.FormatMarkdown:
+		return markdown.ReplaceSection(content, d.Section, d.comment+"\n\n"+d.Text)
+	default:
+		return "", fmt.Errorf("unsupported format %q", d.Format)
+	}
 }
 
 // sourceComment builds the HTML comment that records where a section's text comes from.

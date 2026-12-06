@@ -4,22 +4,27 @@
 //
 //	//documentit:markdown <path> "<heading>"
 //	//documentit:md <path> "<heading>"
+//	//documentit:html <path> "#<id>"
 //
-// - `<path>` is the markdown file to update, relative to the repository root: the nearest parent
+// - `<path>` is the file to update, relative to the repository root: the nearest parent
 // directory of the Go file containing `.git` (or `go.mod` outside a git repository), or the directory
 // given with `--root`. `docs/foo.md`, `./docs/foo.md` and `/docs/foo.md` are equivalent.
 // Quote it (`"..."` or a back-quoted string) when it contains spaces.
 // - `<heading>` is the full ATX heading line, including the `#` characters, e.g. `"## Usage"`.
 // It must appear exactly once in the file, outside of code fences.
+// - `#<id>` names the HTML element whose contents are replaced, e.g. `"#usage"` for `<section id="usage">`.
+// The id must appear exactly once, on an element with a closing tag.
 //
 // The rest of the comment group, minus comment markers, this directive and other directives such as
-// `//go:generate`, is copied verbatim into the section, so it may contain markdown.
-// One comment can carry several directives to copy the same text to several places.
+// `//go:generate`, is the text. It is treated as markdown: copied verbatim into markdown files and
+// rendered to HTML for HTML files. One comment can carry several directives to copy the same text to
+// several places.
 //
-// The section runs from the heading to the next heading of the same or a higher level (or the end
-// of the file) and is replaced as a whole, sub-headings included. The new section starts with an
-// HTML comment naming the Go file and declaration the text came from.
-// Line endings (LF or CRLF) of the markdown file are preserved.
+// In markdown, the section runs from the heading to the next heading of the same or a higher level
+// (or the end of the file) and is replaced as a whole, sub-headings included. In HTML, everything
+// between the element's start and end tags is replaced; the rest of the file is left untouched.
+// Either way, the new content starts with an HTML comment naming the Go file and declaration the text
+// came from, and the file's line endings (LF or CRLF) are preserved.
 //
 // [Go directive comment]: https://go.dev/doc/comment#directives
 //
@@ -44,15 +49,28 @@ const Tool = "documentit"
 const (
 	NameMarkdown = "markdown"
 	NameMD       = "md"
+	NameHTML     = "html"
 )
 
-// Directive is a single //documentit:markdown instruction found in a comment group.
+// Format is the kind of document a directive updates.
+type Format string
+
+// Supported formats.
+const (
+	FormatMarkdown Format = "markdown"
+	FormatHTML     Format = "html"
+)
+
+// Directive is a single //documentit:<name> instruction found in a comment group.
 type Directive struct {
-	// Path is the markdown file to update, relative to the repository root. It is cleaned, uses forward slashes
+	// Format is the kind of document Path is.
+	Format Format
+	// Path is the document to update, relative to the repository root. It is cleaned, uses forward slashes
 	// and never starts with "/" or "..".
 	Path string
-	// Heading is the markdown heading line (e.g. "## Usage") whose section is replaced.
-	Heading string
+	// Section identifies the part of the document that is replaced: a markdown heading line (e.g. "## Usage")
+	// or an HTML element id selector (e.g. "#usage").
+	Section string
 	// Text is the comment text without comment markers and directive lines.
 	Text string
 	// Source is the position of the directive in the Go source.
@@ -140,13 +158,23 @@ func fromGroup(fset *token.FileSet, group *ast.CommentGroup, symbol string) ([]D
 	return result, nil
 }
 
-// parse turns a //documentit:markdown <path> "<heading>" directive into a [Directive].
+// parse turns a //documentit:<name> <path> "<section>" directive into a [Directive].
 func parse(fset *token.FileSet, dir *ast.Directive) (Directive, error) {
 	pos := fset.Position(dir.Slash)
+
+	var (
+		format Format
+		usage  string
+	)
+
 	switch dir.Name {
 	case NameMarkdown, NameMD:
+		format, usage = FormatMarkdown, `<path> "<heading>"`
+	case NameHTML:
+		format, usage = FormatHTML, `<path> "#<id>"`
 	default:
-		return Directive{}, fmt.Errorf("%s: unknown directive //%s:%s (expected //%s:%s or //%s:%s)", pos, Tool, dir.Name, Tool, NameMarkdown, Tool, NameMD)
+		return Directive{}, fmt.Errorf("%s: unknown directive //%s:%s (expected //%s:%s, //%s:%s or //%s:%s)",
+			pos, Tool, dir.Name, Tool, NameMarkdown, Tool, NameMD, Tool, NameHTML)
 	}
 
 	args, err := dir.ParseArgs()
@@ -155,12 +183,12 @@ func parse(fset *token.FileSet, dir *ast.Directive) (Directive, error) {
 	}
 
 	if len(args) != 2 {
-		return Directive{}, fmt.Errorf(`%s: expected //%s:%s <path> "<heading>", got %d argument(s)`, pos, Tool, dir.Name, len(args))
+		return Directive{}, fmt.Errorf("%s: expected //%s:%s %s, got %d argument(s)", pos, Tool, dir.Name, usage, len(args))
 	}
 
-	heading := strings.TrimSpace(args[1].Arg)
-	if !IsHeading(heading) {
-		return Directive{}, fmt.Errorf("%s: %q is not a markdown heading (expected something like \"## Title\")", pos, heading)
+	section := strings.TrimSpace(args[1].Arg)
+	if err := validateSection(format, section); err != nil {
+		return Directive{}, fmt.Errorf("%s: %w", pos, err)
 	}
 
 	path, err := cleanPath(args[0].Arg)
@@ -169,10 +197,28 @@ func parse(fset *token.FileSet, dir *ast.Directive) (Directive, error) {
 	}
 
 	return Directive{
+		Format:  format,
 		Path:    path,
-		Heading: heading,
+		Section: section,
 		Source:  pos,
 	}, nil
+}
+
+// validateSection checks that section is a markdown heading or an HTML id selector, depending on format.
+func validateSection(format Format, section string) error {
+	switch format {
+	case FormatMarkdown:
+		if !IsHeading(section) {
+			return fmt.Errorf("%q is not a markdown heading (expected something like \"## Title\")", section)
+		}
+	case FormatHTML:
+		id, ok := strings.CutPrefix(section, "#")
+		if !ok || id == "" || strings.ContainsFunc(id, unicode.IsSpace) {
+			return fmt.Errorf("%q is not an element id selector (expected something like \"#usage\")", section)
+		}
+	}
+
+	return nil
 }
 
 // cleanPath normalizes a repository-root-relative directive path and rejects paths that leave the root.

@@ -4,7 +4,8 @@ Guidance for coding agents working in this repository.
 
 ## Project
 
-`go-document-it` is a Go CLI that copies Go comments into sections of markdown files. A comment carries a directive:
+`go-document-it` is a Go CLI that copies Go comments into sections of markdown and HTML files. A comment carries a
+directive:
 
 ```go
 // Foo does the thing.
@@ -13,7 +14,9 @@ func Foo() {}
 ```
 
 The tool replaces everything under `## Foo`, up to the next heading of the same or a higher level, with the comment
-text. The new section starts with an HTML comment recording the source file and declaration. The full syntax is in
+text. `//documentit:html <path> "#<id>"` instead replaces the contents of the element with that id, rendering the
+comment from markdown to HTML. The new content starts with an HTML comment recording the source file and
+declaration. The full syntax is in
 the package comment of `internal/directive/directive.go`, which is also copied into the README.
 
 ## Layout
@@ -23,12 +26,13 @@ main.go                   entrypoint, calls cmd.Execute
 cmd/                      cobra root command: flags (--check, --dry-run, --root) and output
 internal/directive/       parses //documentit directives and comment text from go/ast
 internal/markdown/        finds and replaces a heading's section in a markdown string
+internal/htmldoc/         finds and replaces an element's contents in HTML; renders markdown to HTML (goldmark)
 internal/generator/       walks paths, resolves the repo root, groups directives per file, writes or diffs
 infrastructure/logging/   charm log setup
 infrastructure/version/   version info injected via -ldflags
 ```
 
-Keep the boundaries: `directive` and `markdown` are pure (no file system access). File I/O and root detection
+Keep the boundaries: `directive`, `markdown` and `htmldoc` are pure (no file system access). File I/O and root detection
 belong in `generator`.
 
 ## Commands
@@ -65,6 +69,10 @@ including `go run . --check ./...`, on Linux, macOS and Windows.
 - **Idempotent:** a second run on unchanged sources produces byte-identical markdown. Tests check this.
 - **Line endings:** markdown files keep their LF or CRLF endings. Diffs are shown normalized to LF.
 - **Code fences:** headings inside ```` ``` ```` or `~~~` fences are never matched or treated as section ends.
+- **HTML splicing:** HTML is tokenized only to find byte offsets, and the new content is spliced in. Never re-render
+  the document with `html.Render`: everything outside the target element must stay byte-for-byte the same. Ids in
+  comments, scripts and other attributes are not matches; void and self-closing elements and unclosed elements are
+  errors.
 - **Directive form:** `documentit` has no hyphen on purpose. Go only treats `//[a-z0-9]+:` as a directive, so a
   hyphenated name would be rewritten by gofmt and rejected by `ast.ParseDirective`.
 - **Paths:** directive paths are always relative to the repository root (nearest `.git`, else `go.mod`, or

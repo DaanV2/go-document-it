@@ -1,6 +1,6 @@
 # go-document-it
 
-Keep markdown docs in sync with the comments in your Go code.
+Keep markdown and HTML docs in sync with the comments in your Go code.
 
 Add a directive to a comment, and `go-document-it` copies that comment into a section of a markdown file:
 
@@ -22,6 +22,22 @@ Running `go-document-it` replaces the `## function help` section of `docs/archit
 Some comment
 
 It can contain **markdown**.
+```
+
+HTML pages work the same way, targeting an element by id. The comment is rendered from markdown to HTML, and the rest
+of the page is left untouched:
+
+```go
+// Some comment
+//documentit:html ./docs/index.html "#function-help"
+func Foo() {}
+```
+
+```html
+<section id="function-help">
+<!-- go-document-it: generated from pkg/foo.go (Foo); edit the Go comment instead of this section -->
+<p>Some comment</p>
+</section>
 ```
 
 ## Install
@@ -62,22 +78,27 @@ A directive is a [Go directive comment] of one of these forms:
 
 	//documentit:markdown <path> "<heading>"
 	//documentit:md <path> "<heading>"
+	//documentit:html <path> "#<id>"
 
-- `<path>` is the markdown file to update, relative to the repository root: the nearest parent
+- `<path>` is the file to update, relative to the repository root: the nearest parent
 directory of the Go file containing `.git` (or `go.mod` outside a git repository), or the directory
 given with `--root`. `docs/foo.md`, `./docs/foo.md` and `/docs/foo.md` are equivalent.
 Quote it (`"..."` or a back-quoted string) when it contains spaces.
 - `<heading>` is the full ATX heading line, including the `#` characters, e.g. `"## Usage"`.
 It must appear exactly once in the file, outside of code fences.
+- `#<id>` names the HTML element whose contents are replaced, e.g. `"#usage"` for `<section id="usage">`.
+The id must appear exactly once, on an element with a closing tag.
 
 The rest of the comment group, minus comment markers, this directive and other directives such as
-`//go:generate`, is copied verbatim into the section, so it may contain markdown.
-One comment can carry several directives to copy the same text to several places.
+`//go:generate`, is the text. It is treated as markdown: copied verbatim into markdown files and
+rendered to HTML for HTML files. One comment can carry several directives to copy the same text to
+several places.
 
-The section runs from the heading to the next heading of the same or a higher level (or the end
-of the file) and is replaced as a whole, sub-headings included. The new section starts with an
-HTML comment naming the Go file and declaration the text came from.
-Line endings (LF or CRLF) of the markdown file are preserved.
+In markdown, the section runs from the heading to the next heading of the same or a higher level
+(or the end of the file) and is replaced as a whole, sub-headings included. In HTML, everything
+between the element's start and end tags is replaced; the rest of the file is left untouched.
+Either way, the new content starts with an HTML comment naming the Go file and declaration the text
+came from, and the file's line endings (LF or CRLF) are preserved.
 
 [Go directive comment]: https://go.dev/doc/comment#directives
 
@@ -97,8 +118,9 @@ just ci       # tidy + lint + test + build
 ```
 main.go                       entrypoint, calls cmd.Execute
 cmd/                          cobra root command
-internal/directive/           parses //document-it directives from Go comments
+internal/directive/           parses //documentit directives from Go comments
 internal/markdown/            replaces heading sections in markdown files
+internal/htmldoc/             replaces element contents in HTML files
 internal/generator/           scans paths and applies directives
 infrastructure/logging/       charm log setup
 infrastructure/version/       version info injected via -ldflags

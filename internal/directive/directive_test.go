@@ -45,6 +45,7 @@ func Bar() {}
 
 // Do is a method.
 //documentit:md docs/foo.md "## Do"
+//documentit:html docs/index.html "#do"
 func (*T[K]) Do() {}
 
 type T[K any] struct{}
@@ -65,11 +66,12 @@ Free floating block.
 	assert.Empty(t, ignored, "non-directives")
 
 	want := []directive.Directive{
-		{Path: "docs/pkg.md", Heading: "# Foo", Text: "Package foo is documented.", Symbol: "package foo"},
-		{Path: "docs/foo.md", Heading: "## Foo help", Text: "Foo does a thing.\n\nExample:\n\n\tFoo()", Symbol: "Foo"},
-		{Path: "docs/other file.md", Heading: "### Also here", Text: "Foo does a thing.\n\nExample:\n\n\tFoo()", Symbol: "Foo"},
-		{Path: "docs/foo.md", Heading: "## Do", Text: "Do is a method.", Symbol: "T.Do"},
-		{Path: "docs/foo.md", Heading: "## Block", Text: "Free floating block.", Symbol: ""},
+		{Format: directive.FormatMarkdown, Path: "docs/pkg.md", Section: "# Foo", Text: "Package foo is documented.", Symbol: "package foo"},
+		{Format: directive.FormatMarkdown, Path: "docs/foo.md", Section: "## Foo help", Text: "Foo does a thing.\n\nExample:\n\n\tFoo()", Symbol: "Foo"},
+		{Format: directive.FormatMarkdown, Path: "docs/other file.md", Section: "### Also here", Text: "Foo does a thing.\n\nExample:\n\n\tFoo()", Symbol: "Foo"},
+		{Format: directive.FormatMarkdown, Path: "docs/foo.md", Section: "## Do", Text: "Do is a method.", Symbol: "T.Do"},
+		{Format: directive.FormatHTML, Path: "docs/index.html", Section: "#do", Text: "Do is a method.", Symbol: "T.Do"},
+		{Format: directive.FormatMarkdown, Path: "docs/foo.md", Section: "## Block", Text: "Free floating block.", Symbol: ""},
 	}
 
 	require.Len(t, got, len(want))
@@ -77,7 +79,8 @@ Free floating block.
 	for i, w := range want {
 		g := got[i]
 		assert.Equal(t, w.Path, g.Path, "directive %d path", i)
-		assert.Equal(t, w.Heading, g.Heading, "directive %d heading", i)
+		assert.Equal(t, w.Section, g.Section, "directive %d section", i)
+		assert.Equal(t, w.Format, g.Format, "directive %d format", i)
 		assert.Equal(t, w.Text, g.Text, "directive %d text", i)
 		assert.Equal(t, w.Symbol, g.Symbol, "directive %d symbol", i)
 	}
@@ -89,11 +92,14 @@ func TestFromFileErrors(t *testing.T) {
 		src  string
 		want string
 	}{
-		{name: "unknown kind", src: "// x\n//documentit:html a.md \"# A\"\npackage p\n", want: "unknown directive"},
+		{name: "unknown kind", src: "// x\n//documentit:rst a.md \"# A\"\npackage p\n", want: "unknown directive"},
 		{name: "missing heading", src: "// x\n//documentit:md a.md\npackage p\n", want: "got 1 argument"},
 		{name: "not a heading", src: "// x\n//documentit:md a.md \"Title\"\npackage p\n", want: "not a markdown heading"},
 		{name: "bad quote", src: "// x\n//documentit:md a.md \"# A\npackage p\n", want: "invalid quoted string"},
 		{name: "no text", src: "//documentit:md a.md \"# A\"\npackage p\n", want: "no comment text"},
+		{name: "html without hash", src: "// x\n//documentit:html a.html \"usage\"\npackage p\n", want: "not an element id selector"},
+		{name: "html empty id", src: "// x\n//documentit:html a.html \"#\"\npackage p\n", want: "not an element id selector"},
+		{name: "html missing selector", src: "// x\n//documentit:html a.html\npackage p\n", want: `"#<id>", got 1 argument`},
 		{name: "escapes root", src: "// x\n//documentit:md ../a.md \"# A\"\npackage p\n", want: "inside the repository root"},
 		{name: "escapes root after clean", src: "// x\n//documentit:md /docs/../../a.md \"# A\"\npackage p\n", want: "inside the repository root"},
 		{name: "root itself", src: "// x\n//documentit:md ./ \"# A\"\npackage p\n", want: "inside the repository root"},

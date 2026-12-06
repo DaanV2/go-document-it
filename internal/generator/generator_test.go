@@ -113,3 +113,26 @@ func TestRunErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestRunHTML(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0o750))
+	writeFile(t, filepath.Join(root, "p.go"), "package p\n\n// Foo does the **thing**.\n//documentit:html docs/index.html \"#foo\"\n//documentit:md docs/foo.md \"## Foo\"\nfunc Foo() {}\n")
+	page := filepath.Join(root, "docs", "index.html")
+	writeFile(t, page, "<html>\n<body>\n  <section id=\"foo\">\n    <p>old</p>\n  </section>\n</body>\n</html>\n")
+	writeFile(t, filepath.Join(root, "docs", "foo.md"), "## Foo\n")
+
+	result, err := generator.Run(generator.Options{Paths: []string{root}})
+	require.NoError(t, err)
+	require.Len(t, result.Changed, 2)
+
+	want := "<html>\n<body>\n  <section id=\"foo\">\n" +
+		"<!-- go-document-it: generated from p.go (Foo); edit the Go comment instead of this section -->\n" +
+		"<p>Foo does the <strong>thing</strong>.</p>\n" +
+		"  </section>\n</body>\n</html>\n"
+	assert.Equal(t, want, readFile(t, page))
+
+	again, err := generator.Run(generator.Options{Paths: []string{root}, DryRun: true})
+	require.NoError(t, err)
+	assert.Empty(t, again.Changed, "second Run() should not change anything")
+}

@@ -29,8 +29,8 @@ func NewRootCmd() *cobra.Command {
 
 	root := &cobra.Command{
 		Use:   "go-document-it [paths...]",
-		Short: "Copy Go comments into markdown sections",
-		Long: `go-document-it copies Go comments into sections of markdown files.
+		Short: "Copy Go comments into markdown and HTML documents",
+		Long: `go-document-it copies Go comments into sections of markdown and HTML files.
 
 Add a directive to a comment to name the markdown file and the heading whose section it replaces:
 
@@ -41,6 +41,9 @@ Add a directive to a comment to name the markdown file and the heading whose sec
 //documentit:md is accepted as a short form. The path is relative to the repository root: the nearest
 parent directory containing .git (or go.mod outside git), unless --root is given. docs/foo.md,
 ./docs/foo.md and /docs/foo.md are equivalent.
+
+//documentit:html <path> "#<id>" replaces the contents of the HTML element with that id instead, with
+the comment rendered from markdown to HTML.
 The section runs until the next heading of the same or a higher level and is replaced entirely,
 starting with an HTML comment that records where the text came from.
 
