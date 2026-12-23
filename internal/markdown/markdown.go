@@ -12,6 +12,10 @@ import (
 // ErrHeadingNotFound is returned when the requested heading does not exist in the document.
 var ErrHeadingNotFound = errors.New("heading not found")
 
+// ErrBodyBreaksSection is returned when the new text would change where its own section ends, so that replacing the
+// section again would damage the rest of the document.
+var ErrBodyBreaksSection = errors.New("text would break its own section")
+
 // ReplaceSection replaces everything between the line matching heading and the next heading of the same or
 // a higher level (or the end of the document) with body. Headings inside fenced code blocks are ignored.
 // The line endings of content (LF or CRLF) are preserved.
@@ -30,8 +34,12 @@ func ReplaceSection(content, heading, body string) (string, error) {
 		return "", err
 	}
 
-	section := []string{""}
-	section = append(section, strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")...)
+	bodyLines := strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	if err := checkBody(bodyLines, level); err != nil {
+		return "", err
+	}
+
+	section := append([]string{""}, bodyLines...)
 
 	if end < len(lines) {
 		section = append(section, "")
@@ -47,24 +55,37 @@ func ReplaceSection(content, heading, body string) (string, error) {
 	return strings.Join(out, newline), nil
 }
 
-// findSection returns the index of the heading line and the index of the first line after the section.
-func findSection(lines []string, heading string, level int) (start, end int, err error) {
-	start, end = -1, len(lines)
-	fence := ""
+// checkBody returns an error when lines contain something that ends a section of the given level, or a code fence that
+// is never closed and would hide the headings after the section.
+func checkBody(lines []string, level int) error {
+	var f fence
 
-	for i, line := range lines {
-		if marker := fenceMarker(line); marker != "" {
-			switch {
-			case fence == "":
-				fence = marker
-			case strings.HasPrefix(marker, fence) && strings.TrimSpace(line) == marker:
-				fence = ""
-			}
-
+	for _, line := range lines {
+		if f.contains(line) {
 			continue
 		}
 
-		if fence != "" {
+		if l := directive.HeadingLevel(line); l > 0 && l <= level {
+			return fmt.Errorf("%w: heading %q ends a level %d section, use a lower level heading",
+				ErrBodyBreaksSection, strings.TrimSpace(line), level)
+		}
+	}
+
+	if f.marker != "" {
+		return fmt.Errorf("%w: code fence %q is never closed", ErrBodyBreaksSection, f.marker)
+	}
+
+	return nil
+}
+
+// findSection returns the index of the heading line and the index of the first line after the section.
+func findSection(lines []string, heading string, level int) (start, end int, err error) {
+	start, end = -1, len(lines)
+
+	var f fence
+
+	for i, line := range lines {
+		if f.contains(line) {
 			continue
 		}
 
@@ -87,6 +108,28 @@ func findSection(lines []string, heading string, level int) (start, end int, err
 	}
 
 	return start, end, nil
+}
+
+// fence tracks fenced code blocks while going through the lines of a document.
+type fence struct {
+	// marker is the marker that opened the current block, or empty outside of one.
+	marker string
+}
+
+// contains reports whether line, the next line of the document, is part of a fenced code block or delimits one.
+func (f *fence) contains(line string) bool {
+	marker := fenceMarker(line)
+
+	switch {
+	case marker == "":
+		return f.marker != ""
+	case f.marker == "":
+		f.marker = marker
+	case strings.HasPrefix(marker, f.marker) && strings.TrimSpace(line) == marker:
+		f.marker = ""
+	}
+
+	return true
 }
 
 // fenceMarker returns the opening run of backticks or tildes if line starts a code fence.

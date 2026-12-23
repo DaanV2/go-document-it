@@ -28,6 +28,8 @@ internal/directive/       parses //documentit directives and comment text from g
 internal/markdown/        finds and replaces a heading's section in a markdown string
 internal/htmldoc/         finds and replaces an element's contents in HTML; renders markdown to HTML (goldmark)
 internal/generator/       walks paths, resolves the repo root, groups directives per file, writes or diffs
+internal/generator/testdata/   golden test cases: <case>/in and <case>/want, see its README.md
+examples/                 user-facing examples; their generated docs are committed
 infrastructure/logging/   charm log setup
 infrastructure/version/   version info injected via -ldflags
 ```
@@ -59,6 +61,11 @@ including `go run . --check ./...`, on Linux, macOS and Windows.
 - **Tests** live in `_test` packages (`testpackage`) and use testify: `require` when a failure should stop the test,
   `assert` otherwise. Use `t.TempDir()` for file system tests. Create a `.git` directory in the temp dir when a test
   runs the generator, because every directive path needs a repository root.
+- **Golden cases** in `internal/generator/testdata/` cover whole runs. Prefer adding a folder there over building a
+  repository in Go code, except for CRLF documents: `.gitattributes` normalizes committed files to LF. Write `want/`
+  by hand rather than copying the tool's output.
+- **Examples** in `examples/` are scanned by `just docs`, and `.git` wins over a nested `go.mod`, so their directive
+  paths start with `examples/`. Run `just docs` after changing one.
 - **Errors** carry the directive's source position (`file.go:12:1: ...`) so users can find the offending comment.
   Collect errors with `errors.Join` and report them all instead of stopping at the first.
 - **Logging** goes through `charm.land/log/v2`. The standard `log` package is blocked by `depguard`.
@@ -77,7 +84,12 @@ including `go run . --check ./...`, on Linux, macOS and Windows.
   hyphenated name would be rewritten by gofmt and rejected by `ast.ParseDirective`.
 - **Paths:** directive paths are always relative to the repository root (nearest `.git`, else `go.mod`, or
   `--root`). `docs/x.md`, `./docs/x.md` and `/docs/x.md` are equivalent. Paths leaving the root, drive and UNC
-  paths are rejected. Use forward slashes.
+  paths are rejected, on every operating system. Use forward slashes.
+- **Containment:** documents are only accessed through `os.Root`, so symbolic links and junctions cannot lead outside the
+  root; absolute links are always rejected. Never open them with plain `os` functions. Go sources are not confined, they
+  are read from the paths the user passes. Root detection ignores `//line` comments.
+- **Section guard:** text that would move the end of its own section (a heading of the same or a higher level, an
+  unclosed code fence, unbalanced HTML tags) is an error, because the next run would duplicate or delete content.
 - **Source marker:** the generated HTML comment names the file and declaration, never a line number, so unrelated
   edits do not make docs stale.
 - **Errors:** a missing markdown file, a missing or duplicated heading, two directives aimed at the same section and

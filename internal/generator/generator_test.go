@@ -1,6 +1,7 @@
 package generator_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/DaanV2/go-document-it/internal/generator"
+	"github.com/DaanV2/go-document-it/internal/htmldoc"
+	"github.com/DaanV2/go-document-it/internal/markdown"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -135,4 +138,92 @@ func TestRunHTML(t *testing.T) {
 	again, err := generator.Run(generator.Options{Paths: []string{root}, DryRun: true})
 	require.NoError(t, err)
 	assert.Empty(t, again.Changed, "second Run() should not change anything")
+}
+
+func TestRunPaths(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0o750))
+	writeFile(t, filepath.Join(root, "a", "a.go"), "package a\n\n// A\n//documentit:md docs/a.md \"## A\"\nfunc A() {}\n")
+	writeFile(t, filepath.Join(root, "b", "b.go"), "package b\n\n// B\n//documentit:md docs/b.md \"## B\"\nfunc B() {}\n")
+	writeFile(t, filepath.Join(root, "docs", "a.md"), "## A\n")
+	writeFile(t, filepath.Join(root, "docs", "b.md"), "## B\n")
+	t.Chdir(root)
+
+	docA, docB := filepath.Join("docs", "a.md"), filepath.Join("docs", "b.md")
+
+	tests := []struct {
+		name  string
+		paths []string
+		want  []string
+	}{
+		{name: "default is the working directory", paths: nil, want: []string{docA, docB}},
+		{name: "recursive pattern", paths: []string{"./..."}, want: []string{docA, docB}},
+		{name: "bare recursive pattern", paths: []string{"..."}, want: []string{docA, docB}},
+		{name: "directory", paths: []string{"./a"}, want: []string{docA}},
+		{name: "directory pattern", paths: []string{"b/..."}, want: []string{docB}},
+		{name: "file", paths: []string{"a/a.go"}, want: []string{docA}},
+		{name: "overlapping paths are scanned once", paths: []string{"a/a.go", "./a", ".", filepath.Join(root, "a")}, want: []string{docA, docB}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := generator.Run(generator.Options{Paths: tt.paths, DryRun: true})
+			require.NoError(t, err)
+			assert.Equal(t, len(tt.want), result.Directives)
+
+			got := make([]string, 0, len(result.Changed))
+			for i := range result.Changed {
+				got = append(got, result.Changed[i].Path)
+			}
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+
+	_, err := generator.Run(generator.Options{Paths: []string{"a", "missing"}})
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+}
+
+func TestRunReportsAllSourceErrors(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0o750))
+	writeFile(t, filepath.Join(root, "broken.go"), "package p\n\nfunc {\n")
+	writeFile(t, filepath.Join(root, "directive.go"), "package p\n\n// A\n//documentit:md doc.md\nfunc A() {}\n")
+	writeFile(t, filepath.Join(root, "good.go"), "package p\n\n// B\n//documentit:md doc.md \"## B\"\nfunc B() {}\n")
+	writeFile(t, filepath.Join(root, "doc.md"), "## B\n")
+
+	_, err := generator.Run(generator.Options{Paths: []string{root}})
+	require.ErrorContains(t, err, "broken.go:3:")
+	require.ErrorContains(t, err, "directive.go:4:1: ")
+	assert.Equal(t, "## B\n", readFile(t, filepath.Join(root, "doc.md")), "wrote a document despite source errors")
+}
+
+func TestRunReportsAllDocumentErrors(t *testing.T) {
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, ".git"), 0o750))
+	writeFile(t, filepath.Join(root, "p.go"), `package p
+
+// A
+//documentit:md a.md "## Missing"
+//documentit:html a.html "#missing"
+//documentit:md nope.md "## A"
+func A() {}
+
+// B
+//documentit:md a.md "## B"
+func B() {}
+`)
+	writeFile(t, filepath.Join(root, "a.md"), "## B\n")
+	writeFile(t, filepath.Join(root, "a.html"), "<p></p>\n")
+
+	_, err := generator.Run(generator.Options{Paths: []string{root}})
+	require.ErrorIs(t, err, markdown.ErrHeadingNotFound)
+	require.ErrorIs(t, err, htmldoc.ErrElementNotFound)
+	require.ErrorIs(t, err, fs.ErrNotExist)
+
+	for _, position := range []string{"p.go:4:1: ", "p.go:5:1: ", "p.go:6:1: "} {
+		require.ErrorContains(t, err, position)
+	}
+
+	assert.Equal(t, "## B\n", readFile(t, filepath.Join(root, "a.md")), "partially updated a document with errors")
 }

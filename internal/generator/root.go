@@ -5,14 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
-	"github.com/DaanV2/go-document-it/internal/directive"
 )
 
 // ErrNoRoot is returned when a root-relative path is used but no repository root can be found.
 var ErrNoRoot = errors.New("no repository root found (no .git or go.mod in any parent directory); pass --root")
 
-// resolver turns directive paths into file paths and finds the repository root of source files.
+// resolver finds the repository root of source files.
 type resolver struct {
 	// root is the root directory given by the user; empty means detect it per source file.
 	root  string
@@ -42,16 +40,6 @@ func newResolver(root string) (*resolver, error) {
 	r.root = abs
 
 	return r, nil
-}
-
-// target returns the markdown file a directive points at.
-func (r *resolver) target(d *directive.Directive) (string, error) {
-	root, err := r.rootFor(d.Source.Filename)
-	if err != nil {
-		return "", fmt.Errorf("%s: %s: %w", d.Source, d.Path, err)
-	}
-
-	return filepath.Join(root, filepath.FromSlash(d.Path)), nil
 }
 
 // display returns filename with forward slashes, relative to its repository root when one is found.

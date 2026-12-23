@@ -59,6 +59,27 @@ func TestReplaceElement(t *testing.T) {
 			body:    "new",
 			want:    "<DIV ID=\"a\">\nnew\n</DIV>",
 		},
+		{
+			name:    "void and self-closing elements inside the target",
+			content: "<div id=\"a\"><br><img src=\"x.png\"><span/></div>\n<p>keep</p>",
+			id:      "a",
+			body:    "new",
+			want:    "<div id=\"a\">\nnew\n</div>\n<p>keep</p>",
+		},
+		{
+			name:    "entities and odd markup elsewhere are untouched",
+			content: "<p>&eacute; &amp; <b>x</p>\n<div   id=a >old</div\n>\n<p CLASS=x>",
+			id:      "a",
+			body:    "new",
+			want:    "<p>&eacute; &amp; <b>x</p>\n<div   id=a >\nnew\n</div\n>\n<p CLASS=x>",
+		},
+		{
+			name:    "multi-byte text before the target",
+			content: "<p>h\u00e9 \u2192 \U0001F389</p><div id=\"a\">old</div>",
+			id:      "a",
+			body:    "new",
+			want:    "<p>h\u00e9 \u2192 \U0001F389</p><div id=\"a\">\nnew\n</div>",
+		},
 	}
 
 	for _, tt := range tests {
@@ -99,4 +120,38 @@ func TestRender(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "<p>Foo does the <strong>thing</strong>.</p>\n<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n"+
 		"<p>Example:</p>\n<pre><code>code()\n</code></pre>\n<p>A <kbd>key</kbd> &amp; more.</p>\n", got)
+}
+
+func TestReplaceElementBody(t *testing.T) {
+	const content = "<div id=\"a\">old</div>\n<div>keep</div>\n"
+
+	rejected := map[string]string{
+		"closes the element": "<p>x</p></div><p>y</p>",
+		"unclosed same tag":  "<div>x",
+		"unclosed comment":   "<!-- x",
+		"unclosed script":    "<script>x",
+		"repeats the id":     "<p id=\"a\">x</p>",
+	}
+
+	for name, body := range rejected {
+		t.Run(name, func(t *testing.T) {
+			_, err := htmldoc.ReplaceElement(content, "a", body)
+			assert.ErrorIs(t, err, htmldoc.ErrBodyBreaksElement)
+		})
+	}
+
+	accepted := map[string]string{
+		"balanced same tag": "<div>x</div>",
+		"tag in a comment":  "<!-- </div> -->",
+		"escaped tag":       "<code>&lt;/div&gt;</code>",
+		"other tags":        "<p>x<br>y",
+	}
+
+	for name, body := range accepted {
+		t.Run(name, func(t *testing.T) {
+			got, err := htmldoc.ReplaceElement(content, "a", body)
+			require.NoError(t, err)
+			assert.Equal(t, "<div id=\"a\">\n"+body+"\n</div>\n<div>keep</div>\n", got)
+		})
+	}
 }

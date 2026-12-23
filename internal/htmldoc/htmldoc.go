@@ -17,6 +17,10 @@ import (
 // ErrElementNotFound is returned when no element has the requested id.
 var ErrElementNotFound = errors.New("element not found")
 
+// ErrBodyBreaksElement is returned when the new contents would change where their own element ends, so that replacing
+// them again would damage the rest of the document.
+var ErrBodyBreaksElement = errors.New("contents would break their own element")
+
 // voidElements cannot have content, so they can never be a target.
 var voidElements = map[string]bool{
 	"area": true, "base": true, "br": true, "col": true, "embed": true, "hr": true, "img": true,
@@ -56,7 +60,18 @@ func ReplaceElement(content, id, body string) (string, error) {
 	body = strings.TrimRight(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
 	inner := newline + strings.ReplaceAll(body, "\n", newline) + newline + indentOf(content, start.tag)
 
-	return content[:start.content] + inner + content[end:], nil
+	result := content[:start.content] + inner + content[end:]
+
+	_, newEnd, err := findElement(result, id)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrBodyBreaksElement, err)
+	}
+
+	if newEnd != start.content+len(inner) {
+		return "", fmt.Errorf("%w: unbalanced tags move the end of #%s", ErrBodyBreaksElement, id)
+	}
+
+	return result, nil
 }
 
 // elementStart holds the offsets of the start tag and of the content that follows it.
