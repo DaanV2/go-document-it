@@ -7,9 +7,10 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"charm.land/log/v2"
@@ -36,6 +37,13 @@ type section struct {
 	directive.Directive
 
 	comment string
+}
+
+// document is a file to update and the sections to replace in it.
+type document struct {
+	// root is the directory that must contain the file, and path the absolute path of the file.
+	root, path string
+	sections   []section
 }
 
 // Result describes the outcome of a run.
@@ -92,37 +100,39 @@ func Run(opts Options) (Result, error) {
 
 	var errs []error
 
-	byTarget := map[string][]section{}
+	documents := map[string]*document{}
 	for i := range directives {
 		d := &directives[i]
 
-		target, err := resolve.target(d)
+		root, err := resolve.rootFor(d.Source.Filename)
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, fmt.Errorf("%s: %s: %w", d.Source, d.Path, err))
 
 			continue
 		}
 
-		if abs, err := filepath.Abs(target); err == nil {
-			target = abs
+		path := filepath.Join(root, filepath.FromSlash(d.Path))
+
+		doc, ok := documents[path]
+		if !ok {
+			doc = &document{root: root, path: path}
+			documents[path] = doc
 		}
 
-		byTarget[target] = append(byTarget[target], section{Directive: *d, comment: sourceComment(resolve, d)})
+		// Nested repositories can share a document; the innermost root is the strictest.
+		if len(root) > len(doc.root) {
+			doc.root = root
+		}
+
+		doc.sections = append(doc.sections, section{Directive: *d, comment: sourceComment(resolve, d)})
 	}
 
 	if err := errors.Join(errs...); err != nil {
 		return result, err
 	}
 
-	targets := make([]string, 0, len(byTarget))
-	for target := range byTarget {
-		targets = append(targets, target)
-	}
-
-	sort.Strings(targets)
-
-	for _, target := range targets {
-		change, err := apply(target, byTarget[target], opts.DryRun)
+	for _, path := range slices.Sorted(maps.Keys(documents)) {
+		change, err := apply(documents[path], opts.DryRun)
 		if err != nil {
 			errs = append(errs, err)
 
@@ -137,29 +147,43 @@ func Run(opts Options) (Result, error) {
 	return result, errors.Join(errs...)
 }
 
-// apply updates all sections of target, writing it unless dryRun is set, and returns the change.
-func apply(target string, sections []section, dryRun bool) (Change, error) {
-	info, err := os.Stat(target)
+// apply updates all sections of doc, writing it unless dryRun is set, and returns the change. All file access goes
+// through [os.Root], so that symbolic links cannot lead outside the root.
+func apply(doc *document, dryRun bool) (Change, error) {
+	source, display := doc.sections[0].Source, relativeToWD(doc.path)
+
+	root, err := os.OpenRoot(doc.root)
+	if err != nil {
+		return Change{}, fmt.Errorf("%s: %w", source, err)
+	}
+	defer root.Close() //nolint:errcheck // closing a directory handle loses no data
+
+	name, err := filepath.Rel(doc.root, doc.path)
+	if err != nil {
+		return Change{}, fmt.Errorf("%s: %w", source, err)
+	}
+
+	info, err := root.Stat(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Change{}, fmt.Errorf("%s: markdown file %s does not exist: %w", sections[0].Source, relativeToWD(target), fs.ErrNotExist)
+		return Change{}, fmt.Errorf("%s: file %s does not exist: %w", source, display, fs.ErrNotExist)
 	}
 
 	if err != nil {
-		return Change{}, fmt.Errorf("%s: %w", sections[0].Source, err)
+		return Change{}, fmt.Errorf("%s: opening %s within root %s: %w", source, display, doc.root, err)
 	}
 
-	raw, err := os.ReadFile(target) //nolint:gosec // reading the markdown files named by directives is the purpose of this tool
+	raw, err := root.ReadFile(name)
 	if err != nil {
-		return Change{}, fmt.Errorf("%s: %w", sections[0].Source, err)
+		return Change{}, fmt.Errorf("%s: opening %s within root %s: %w", source, display, doc.root, err)
 	}
 
-	change := Change{Path: relativeToWD(target), Before: string(raw), After: string(raw)}
+	change := Change{Path: display, Before: string(raw), After: string(raw)}
 	seen := map[string]token.Position{}
 
 	var errs []error
 
-	for i := range sections {
-		d := &sections[i]
+	for i := range doc.sections {
+		d := &doc.sections[i]
 		if prev, ok := seen[d.Section]; ok {
 			errs = append(errs, fmt.Errorf("%s: section %q of %s is already documented by %s", d.Source, d.Section, change.Path, prev))
 
@@ -186,12 +210,11 @@ func apply(target string, sections []section, dryRun bool) (Change, error) {
 		return change, nil
 	}
 
-	//nolint:gosec // writing the markdown files named by directives is the purpose of this tool
-	if err := os.WriteFile(target, []byte(change.After), info.Mode().Perm()); err != nil {
+	if err := root.WriteFile(name, []byte(change.After), info.Mode().Perm()); err != nil {
 		return Change{}, fmt.Errorf("writing %s: %w", change.Path, err)
 	}
 
-	log.Debug("updated markdown", "file", change.Path, "sections", len(sections))
+	log.Debug("updated markdown", "file", change.Path, "sections", len(doc.sections))
 
 	return change, nil
 }

@@ -104,6 +104,12 @@ func TestFromFileErrors(t *testing.T) {
 		{name: "escapes root after clean", src: "// x\n//documentit:md /docs/../../a.md \"# A\"\npackage p\n", want: "inside the repository root"},
 		{name: "root itself", src: "// x\n//documentit:md ./ \"# A\"\npackage p\n", want: "inside the repository root"},
 		{name: "unc path", src: "// x\n//documentit:md //server/a.md \"# A\"\npackage p\n", want: "relative to the repository root"},
+		{name: "backslash unc path", src: "// x\n//documentit:md \\\\server\\a.md \"# A\"\npackage p\n", want: "relative to the repository root"},
+		{name: "drive path", src: "// x\n//documentit:md C:/a.md \"# A\"\npackage p\n", want: "relative to the repository root"},
+		{name: "drive-relative path", src: "// x\n//documentit:md c:a.md \"# A\"\npackage p\n", want: "relative to the repository root"},
+		{name: "html id with space", src: "// x\n//documentit:html a.html \"#a b\"\npackage p\n", want: "not an element id selector"},
+		{name: "too many arguments", src: "// x\n//documentit:md a.md \"# A\" extra\npackage p\n", want: "got 3 argument"},
+		{name: "position", src: "package p\n\n// x\n//documentit:md a.md\nfunc A() {}\n", want: filepath.Join("pkg", "foo.go") + ":4:1: "},
 	}
 
 	for _, tt := range tests {
@@ -129,5 +135,68 @@ func TestHeadingLevel(t *testing.T) {
 
 	for line, want := range tests {
 		assert.Equal(t, want, directive.HeadingLevel(line), "HeadingLevel(%q)", line)
+	}
+}
+
+func TestFromFileReportsAllErrors(t *testing.T) {
+	_, err := parse(t, "package p\n\n// A\n//documentit:md a.md\n//documentit:rst a.rst \"# A\"\nfunc A() {}\n\n// B\n//documentit:md b.md \"B\"\nfunc B() {}\n")
+	require.ErrorContains(t, err, "foo.go:4:1: ")
+	require.ErrorContains(t, err, "foo.go:5:1: ")
+	require.ErrorContains(t, err, "foo.go:9:1: ")
+}
+
+func TestFromFileSymbols(t *testing.T) {
+	const doc = "// Text.\n//documentit:md a.md \"# A\"\n"
+
+	tests := []struct {
+		name string
+		decl string
+		want string
+	}{
+		{name: "type", decl: doc + "type A struct{}", want: "A"},
+		{name: "type in group", decl: "type (\n" + doc + "A struct{}\nB struct{}\n)", want: "A"},
+		{name: "const", decl: doc + "const A = 1", want: "A"},
+		{name: "const in group", decl: "const (\nA = 1\n" + doc + "B = 2\n)", want: "B"},
+		{name: "const group", decl: doc + "const (\nA = 1\nB = 2\n)", want: ""},
+		{name: "several variables", decl: doc + "var a, b = 1, 2", want: "a, b"},
+		{name: "import", decl: doc + "import \"fmt\"", want: ""},
+		{name: "method", decl: doc + "func (a A) Do() {}", want: "A.Do"},
+		{name: "pointer method", decl: doc + "func (a *A) Do() {}", want: "A.Do"},
+		{name: "generic method", decl: doc + "func (a *A[K, V]) Do() {}", want: "A.Do"},
+		{name: "inside function", decl: "func A() {\n" + doc + "}", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parse(t, "package p\n\n"+tt.decl+"\n")
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.want, got[0].Symbol)
+		})
+	}
+}
+
+func TestFromFileText(t *testing.T) {
+	const line = "//documentit:md a.md \"# A\"\n"
+
+	tests := []struct {
+		name    string
+		comment string
+		want    string
+	}{
+		{name: "block comment", comment: "/*\nOne.\n\n\tindented\n*/\n" + line, want: "One.\n\n\tindented"},
+		{name: "directive before text", comment: line + "// One.\n", want: "One."},
+		{name: "directive between text", comment: "// One.\n" + line + "// Two.\n", want: "One.\nTwo."},
+		{name: "other directives", comment: "// One.\n//export A\n//nolint:all // reason\n//go:noinline\n" + line, want: "One."},
+		{name: "only one space is stripped", comment: "//   One.  \n//Two.\n" + line, want: "  One.\nTwo."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parse(t, "package p\n\n"+tt.comment+"func A() {}\n")
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.want, got[0].Text)
+		})
 	}
 }

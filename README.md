@@ -40,6 +40,8 @@ func Foo() {}
 </section>
 ```
 
+See [examples](./examples/) for complete packages with the documents they generate.
+
 ## Install
 
 ```sh
@@ -58,7 +60,8 @@ go-document-it --root dir   # resolve directive paths from dir instead of the re
 
 Paths in directives are always relative to the repository root, wherever the Go file lives: the nearest parent
 directory containing `.git`, or `go.mod` outside a git repository. `--root` overrides that. `docs/foo.md`,
-`./docs/foo.md` and `/docs/foo.md` are equivalent, and paths that leave the root (`../foo.md`) are rejected.
+`./docs/foo.md` and `/docs/foo.md` are equivalent. Documents outside the root are never read or written: `../foo.md` is
+rejected, and so are symbolic links that are absolute or lead out of the root. Go files are read from any path you pass.
 
 `vendor`, `testdata` and directories starting with `.` or `_` are skipped.
 
@@ -83,6 +86,7 @@ A directive is a [Go directive comment] of one of these forms:
 - `<path>` is the file to update, relative to the repository root: the nearest parent
 directory of the Go file containing `.git` (or `go.mod` outside a git repository), or the directory
 given with `--root`. `docs/foo.md`, `./docs/foo.md` and `/docs/foo.md` are equivalent.
+Documents outside that directory are never read or written; absolute symbolic links are rejected too.
 Quote it (`"..."` or a back-quoted string) when it contains spaces.
 - `<heading>` is the full ATX heading line, including the `#` characters, e.g. `"## Usage"`.
 It must appear exactly once in the file, outside of code fences.
@@ -99,6 +103,11 @@ In markdown, the section runs from the heading to the next heading of the same o
 between the element's start and end tags is replaced; the rest of the file is left untouched.
 Either way, the new content starts with an HTML comment naming the Go file and declaration the text
 came from, and the file's line endings (LF or CRLF) are preserved.
+
+The text must not change where its own section ends, because the next run would then damage the
+rest of the document. In markdown, headings in the text must be of a lower level than the
+directive's heading and code fences must be closed. In HTML, raw tags must be balanced and must
+not repeat the element's id.
 
 [Go directive comment]: https://go.dev/doc/comment#directives
 
@@ -122,6 +131,7 @@ internal/directive/           parses //documentit directives from Go comments
 internal/markdown/            replaces heading sections in markdown files
 internal/htmldoc/             replaces element contents in HTML files
 internal/generator/           scans paths and applies directives
+examples/                     example packages with the docs they generate
 infrastructure/logging/       charm log setup
 infrastructure/version/       version info injected via -ldflags
 ```

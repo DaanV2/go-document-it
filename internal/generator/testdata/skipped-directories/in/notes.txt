@@ -1,0 +1,2 @@
+Only .go files are scanned.
+//documentit:md doc.md "## X"

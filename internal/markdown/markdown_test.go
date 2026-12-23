@@ -66,6 +66,20 @@ func TestReplaceSection(t *testing.T) {
 			body:    "new",
 			want:    "## A\n\nnew",
 		},
+		{
+			name:    "shorter and other fences do not close a fence",
+			content: "````\n```\n## A\n~~~~\n````\n\n## A\n\nold\n",
+			heading: "## A",
+			body:    "new",
+			want:    "````\n```\n## A\n~~~~\n````\n\n## A\n\nnew\n",
+		},
+		{
+			name:    "fence inside the section does not end it",
+			content: "## A\n\n```sh\n# comment\n```\n\nold\n\n## B\n",
+			heading: "## A",
+			body:    "new",
+			want:    "## A\n\nnew\n\n## B\n",
+		},
 	}
 
 	for _, tt := range tests {
@@ -90,4 +104,48 @@ func TestReplaceSectionErrors(t *testing.T) {
 
 	_, err = markdown.ReplaceSection("## A\n\n## A\n", "## A", "x")
 	require.ErrorContains(t, err, "appears more than once")
+}
+
+func TestReplaceSectionBody(t *testing.T) {
+	const content = "# Title\n\n## A\n\nold\n\n## B\n\nkeep\n"
+
+	rejected := map[string]string{
+		"same level heading":              "text\n\n## Usage",
+		"higher level heading":            "text\n\n# Usage\n\nmore",
+		"heading after a fence":           "```\ncode\n```\n# Usage",
+		"unclosed fence":                  "text\n\n```go\ncode",
+		"fence closed by another marker":  "```\ncode\n~~~",
+		"fence closed by a shorter fence": "````\ncode\n```",
+		"crlf":                            "text\r\n\r\n## Usage\r\n",
+	}
+
+	for name, body := range rejected {
+		t.Run(name, func(t *testing.T) {
+			_, err := markdown.ReplaceSection(content, "## A", body)
+			require.ErrorIs(t, err, markdown.ErrBodyBreaksSection)
+
+			// The last section is rejected as well: a section can be added after it later.
+			_, err = markdown.ReplaceSection("## A\n", "## A", body)
+			require.ErrorIs(t, err, markdown.ErrBodyBreaksSection)
+		})
+	}
+
+	accepted := map[string]string{
+		"lower level heading":   "text\n\n### Usage\n\nmore",
+		"heading in a fence":    "```sh\n# comment\n```",
+		"heading in code block": "text\n\n\t# comment\n\n    # comment",
+		"hashtag":               "#hashtag and #1",
+	}
+
+	for name, body := range accepted {
+		t.Run(name, func(t *testing.T) {
+			got, err := markdown.ReplaceSection(content, "## A", body)
+			require.NoError(t, err)
+			assert.Equal(t, "# Title\n\n## A\n\n"+body+"\n\n## B\n\nkeep\n", got)
+
+			again, err := markdown.ReplaceSection(got, "## A", body)
+			require.NoError(t, err)
+			assert.Equal(t, got, again, "ReplaceSection() is not idempotent")
+		})
+	}
 }

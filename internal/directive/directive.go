@@ -9,6 +9,7 @@
 // - `<path>` is the file to update, relative to the repository root: the nearest parent
 // directory of the Go file containing `.git` (or `go.mod` outside a git repository), or the directory
 // given with `--root`. `docs/foo.md`, `./docs/foo.md` and `/docs/foo.md` are equivalent.
+// Documents outside that directory are never read or written; absolute symbolic links are rejected too.
 // Quote it (`"..."` or a back-quoted string) when it contains spaces.
 // - `<heading>` is the full ATX heading line, including the `#` characters, e.g. `"## Usage"`.
 // It must appear exactly once in the file, outside of code fences.
@@ -25,6 +26,11 @@
 // between the element's start and end tags is replaced; the rest of the file is left untouched.
 // Either way, the new content starts with an HTML comment naming the Go file and declaration the text
 // came from, and the file's line endings (LF or CRLF) are preserved.
+//
+// The text must not change where its own section ends, because the next run would then damage the
+// rest of the document. In markdown, headings in the text must be of a lower level than the
+// directive's heading and code fences must be closed. In HTML, raw tags must be balanced and must
+// not repeat the element's id.
 //
 // [Go directive comment]: https://go.dev/doc/comment#directives
 //
@@ -160,7 +166,8 @@ func fromGroup(fset *token.FileSet, group *ast.CommentGroup, symbol string) ([]D
 
 // parse turns a //documentit:<name> <path> "<section>" directive into a [Directive].
 func parse(fset *token.FileSet, dir *ast.Directive) (Directive, error) {
-	pos := fset.Position(dir.Slash)
+	// Ignore //line comments: the root is detected from this file name, so they could point it at another repository.
+	pos := fset.PositionFor(dir.Slash, false)
 
 	var (
 		format Format
@@ -224,7 +231,7 @@ func validateSection(format Format, section string) error {
 // cleanPath normalizes a repository-root-relative directive path and rejects paths that leave the root.
 func cleanPath(raw string) (string, error) {
 	slashed := filepath.ToSlash(raw)
-	if filepath.VolumeName(raw) != "" || strings.HasPrefix(slashed, "//") {
+	if hasDrive(raw) || strings.HasPrefix(slashed, "//") || strings.HasPrefix(raw, `\\`) {
 		return "", fmt.Errorf("path %q must be relative to the repository root", raw)
 	}
 
@@ -234,6 +241,18 @@ func cleanPath(raw string) (string, error) {
 	}
 
 	return path, nil
+}
+
+// hasDrive reports whether path starts with a Windows drive such as "C:". Unlike [filepath.VolumeName], it gives the
+// same answer on every operating system.
+func hasDrive(path string) bool {
+	if len(path) < 2 || path[1] != ':' {
+		return false
+	}
+
+	letter := path[0] | 0x20 // lower case
+
+	return 'a' <= letter && letter <= 'z'
 }
 
 // isLegacyDirective reports whether comment is one of the old-style directives that predate the //tool:name form
