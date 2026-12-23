@@ -80,9 +80,22 @@ It also works from `go generate`:
 
 ## GitHub Actions
 
-Run the Docker image as a step to fail the build when docs are stale:
+The Docker image runs as a workflow step, without installing Go. Docker steps need a Linux runner; on Windows and macOS
+runners, use `go install` instead.
+
+### Check for stale docs
+
+Save this as `.github/workflows/docs.yml` to fail pull requests whose docs no longer match the Go comments:
 
 ```yaml
+name: Docs
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
 jobs:
   docs:
     runs-on: ubuntu-latest
@@ -90,11 +103,53 @@ jobs:
       - uses: actions/checkout@v7
       - uses: docker://ghcr.io/daanv2/go-document-it:latest
         with:
-          args: --check ./...
+          args: --check --dry-run ./...
 ```
 
-Without `--check`, the step updates the docs in the checkout, for a later step to commit. Each release `v1.2.3` is
-tagged `1.2.3`, `1.2` and `latest`; pin a version for reproducible builds. Docker steps need a Linux runner.
+`--check` lists the stale files and fails the job, and `--dry-run` adds a diff of what would change to the log. To fix a
+failure, run `go-document-it` locally and commit the result.
+
+### Update docs automatically
+
+Without `--check`, the step updates the docs in the checkout. This workflow commits them back to the branch:
+
+```yaml
+name: Update docs
+
+on:
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: write # Push the updated docs
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker://ghcr.io/daanv2/go-document-it:latest
+        with:
+          args: ./...
+      - name: Commit updated docs
+        run: |
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "docs: update generated docs"
+            git push
+          fi
+```
+
+GitHub does not start other workflows for commits pushed with the default token, so checks do not run on the new commit
+by themselves.
+
+### Options
+
+- **Arguments:** `args` takes the same flags and paths as the command line, e.g. `args: --check ./internal ./cmd`. See
+  [Usage](#usage).
+- **Version:** release `v1.2.3` is tagged `1.2.3`, `1.2` and `latest`. Pin one, e.g.
+  `docker://ghcr.io/daanv2/go-document-it:1.2.3`, so that a new release cannot change your results.
 
 ## Directive syntax
 
