@@ -79,3 +79,17 @@ jobs:
         with:
           version: "~> v2"
           args: check
+
+  image:
+    name: 🐳 Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📦 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 🛠️ Build image
+        run: docker build -t go-document-it .
+
+      # Mounts the checkout the way GitHub does for "uses: docker://..." steps.
+      - name: 📝 Check generated docs with the image
+        run: docker run --rm -v "$PWD:/github/workspace" --workdir /github/workspace go-document-it --check ./...

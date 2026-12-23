@@ -48,6 +48,13 @@ See [examples](./examples/) for complete packages with the documents they genera
 go install github.com/DaanV2/go-document-it@latest
 ```
 
+Or use the Docker image, `ghcr.io/daanv2/go-document-it`, for `linux/amd64` and `linux/arm64`. Mount the repository
+root, including `.git`, on `/work`:
+
+```sh
+docker run --rm -v "$PWD:/work" ghcr.io/daanv2/go-document-it --check ./...
+```
+
 ## Usage
 
 ```sh
@@ -70,6 +77,24 @@ It also works from `go generate`:
 ```go
 //go:generate go run github.com/DaanV2/go-document-it@latest
 ```
+
+## GitHub Actions
+
+Run the Docker image as a step to fail the build when docs are stale:
+
+```yaml
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker://ghcr.io/daanv2/go-document-it:latest
+        with:
+          args: --check ./...
+```
+
+Without `--check`, the step updates the docs in the checkout, for a later step to commit. Each release `v1.2.3` is
+tagged `1.2.3`, `1.2` and `latest`; pin a version for reproducible builds. Docker steps need a Linux runner.
 
 ## Directive syntax
 
@@ -125,6 +150,7 @@ just ci       # tidy + lint + test + build
 ## Layout
 
 ```
+Dockerfile                    image published to ghcr.io on release
 main.go                       entrypoint, calls cmd.Execute
 cmd/                          cobra root command
 internal/directive/           parses //documentit directives from Go comments

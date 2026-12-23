@@ -25,3 +25,14 @@ updates:
           - "*"
     commit-message:
       prefix: "ci"
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      docker:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"
