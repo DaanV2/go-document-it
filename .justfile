@@ -21,6 +21,11 @@ onboard:
 build:
     go build -trimpath -ldflags "{{ ldflags }}" -o {{ bin }} .
 
+# Build the Docker image as go-document-it:dev
+[group("build")]
+image:
+    docker build --build-arg VERSION={{ version }} --build-arg COMMIT={{ commit }} -t {{ binary }}:dev .
+
 # Run the tool with the given arguments
 [group("build")]
 run *args:

@@ -37,3 +37,9 @@ template: |
   ## Changes
 
   $CHANGES
+
+  ## 🐳 Docker image
+
+  ```sh
+  docker pull ghcr.io/daanv2/go-document-it:$RESOLVED_VERSION
+  ```

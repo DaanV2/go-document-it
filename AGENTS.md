@@ -22,6 +22,7 @@ the package comment of `internal/directive/directive.go`, which is also copied i
 ## Layout
 
 ```
+Dockerfile                image published to ghcr.io on release; built and run in CI
 main.go                   entrypoint, calls cmd.Execute
 cmd/                      cobra root command: flags (--check, --dry-run, --root) and output
 internal/directive/       parses //documentit directives and comment text from go/ast
@@ -47,6 +48,7 @@ just lint        # golangci-lint run
 just fmt         # golangci-lint fmt (gofumpt + goimports)
 just docs        # regenerate markdown from directives in this repo
 just docs-check  # fail if generated docs are stale
+just image       # build the Docker image as go-document-it:dev
 just ci          # tidy + fmt + lint + docs-check + test + build
 ```
 

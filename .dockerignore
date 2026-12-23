@@ -1,0 +1,10 @@
+# Only the sources needed to build the binary.
+*
+!go.mod
+!go.sum
+!main.go
+!cmd
+!infrastructure
+!internal
+**/testdata
+**/*_test.go

@@ -5,6 +5,7 @@ CI/CD:
           - ".goreleaser.yaml"
           - ".golangci.yml"
           - ".justfile"
+          - "Dockerfile"
 documentation:
   - changed-files:
       - any-glob-to-any-file:
