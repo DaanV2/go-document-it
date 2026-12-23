@@ -62,7 +62,13 @@ lint-fix:
 # Format code
 [group("lint")]
 fmt:
+    go fmt ./...
     golangci-lint fmt
+
+# Format code
+[group("lint")]
+fix:
+    go fix ./...
 
 # Tidy and verify go modules
 [group("lint")]
@@ -82,7 +88,7 @@ docs-check:
 
 # Run everything CI runs
 [group("ci")]
-ci: tidy fmt lint docs-check test build
+ci: fix tidy fmt lint docs-check test build
 
 alias checks := ci
 
